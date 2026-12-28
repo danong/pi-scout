@@ -11,8 +11,8 @@ uv run python -m unittest discover -s eval
 [tasks.eval]
 run = "uv run eval/run.py"
 
-[tasks.grade]
-run = "uv run eval/grade.py"
+[tasks.eval-validate]
+run = "uv run eval/verify.py"
 
 [tasks.report]
 run = "uv run eval/report.py"

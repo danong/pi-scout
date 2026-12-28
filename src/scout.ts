@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   createAgentSession, createExtensionRuntime, getAgentDir, loadProjectContextFiles,
-  ModelRuntime, SessionManager, SettingsManager, type ResourceLoader,
+  ModelRuntime, SessionManager, SettingsManager, type ResourceLoader, type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { recorder } from "./metrics.ts";
 
@@ -11,8 +11,8 @@ Return concise, evidence-backed findings another coding agent can act on without
 Include relevant paths, line ranges, execution paths, invariants and uncertainties. Distinguish observations from inference.
 Do not modify files or speculate beyond the evidence. Target 500–1000 tokens or less.`;
 
-function resources(cwd: string): ResourceLoader {
-  const agentsFiles = loadProjectContextFiles({ cwd, agentDir: getAgentDir() });
+export function resources(cwd: string, isolated = false): ResourceLoader {
+  const agentsFiles = isolated ? [] : loadProjectContextFiles({ cwd, agentDir: getAgentDir() });
   return {
     getExtensions: () => ({ extensions: [], errors: [], runtime: createExtensionRuntime() }),
     getSkills: () => ({ skills: [], diagnostics: [] }),
@@ -36,24 +36,30 @@ export function limit(text: string) {
   return bytes.toString("utf8", 0, end) + suffix;
 }
 
-export function createWorker(runtime: ModelRuntime, cwd: string) {
+export async function createWorker(runtime: ModelRuntime, cwd: string, customTools?: ToolDefinition[]) {
   const name = process.env.PI_SCOUT_MODEL || "basalt/qwen4";
   const slash = name.indexOf("/");
   const model = runtime.getModel(name.slice(0, slash), name.slice(slash + 1));
   if (!model || slash < 1) throw new Error("Unknown PI_SCOUT_MODEL");
-  return createAgentSession({
+  const worker = await createAgentSession({
+    customTools,
     cwd, modelRuntime: runtime, model, thinkingLevel: "off",
-    resourceLoader: resources(cwd), tools: ["read", "grep", "find", "ls"],
+    resourceLoader: resources(cwd, !!customTools), tools: ["read", "grep", "find", "ls"],
     sessionManager: SessionManager.inMemory(cwd),
     settingsManager: SettingsManager.inMemory({
       retry: { enabled: false, provider: { maxRetries: 0 } },
       compaction: { enabled: false }, cacheWarming: "off",
     }),
   });
+  if (customTools && worker.session.getAllTools().some(t => !customTools.includes(worker.session.getToolDefinition(t.name)!))) {
+    worker.session.dispose();
+    throw new Error("Unexpected worker tools");
+  }
+  return worker;
 }
 
 export async function investigate(task: string, cwd: string, signal: AbortSignal | undefined,
-  metrics: ReturnType<typeof recorder>, timeout = 180_000) {
+  metrics: ReturnType<typeof recorder>, timeout = 180_000, tools?: ToolDefinition[]) {
   const scout_id = randomUUID();
   const start = Date.now();
   const deadline = AbortSignal.timeout(timeout);
@@ -67,7 +73,7 @@ export async function investigate(task: string, cwd: string, signal: AbortSignal
   try {
     stop.throwIfAborted();
     runtime = await ModelRuntime.create();
-    ({ session } = await createWorker(runtime, cwd));
+    ({ session } = await createWorker(runtime, cwd, tools));
     let last: AssistantMessage | undefined;
     session.subscribe(event => {
       if (event.type === "tool_execution_start") tool_calls++;

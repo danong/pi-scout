@@ -1,10 +1,10 @@
 # pi-scout
 
-Give Pi one optional tool, `scout({ task: string })`, for tracing code across files. The experiment asks whether a local investigator can cut total frontier API-equivalent cost by at least 30% while preserving accuracy. Count the parent's entire run, including delegation, review and repeated searches.
+Give Pi one optional tool, `scout({task})`, for local read-only exploration. Can delegating investigations reduce frontier cost per accepted engineering task without degrading outcomes?
 
-## Install
+## Use in Pi
 
-Tested with the **@earendil-works Pi 1.12.0** CLI and Node 24 on Linux. Pi supplies the runtime imports. From this checkout run
+With Pi 1.12.0 and Node 24, from this checkout run
 
 ```sh
 pi --list-models basalt
@@ -12,71 +12,45 @@ pi install "$PWD"
 pi --model openai-codex/gpt-6-luna
 ```
 
-Restart existing sessions. For a one-off trial before installation use `pi -e "$PWD"`. Once hosted, the same package works with Pi's Git source syntax, e.g. `pi install git:github.com/OWNER/pi-scout`. No build step is needed.
+Restart existing sessions, or try `pi -e "$PWD"` without installing. Pi chooses whether to delegate. Ask it to trace a feature across implementation and tests. Include `scout` in any explicit tool allowlist.
 
-Ask Pi to trace a feature or locate relevant tests. Pi chooses when to delegate. For an explicit check, ask “Use scout to trace rack refill through implementation and tests, then verify the fallback.” Expand the tool result in Pi for full findings. If using an explicit `--tools` allowlist, include `scout`.
+`PI_SCOUT_MODEL` defaults to `basalt/qwen4`. Configure that provider in Pi's `~/.pi/agent/models.json` for local or remote inference. `PI_SCOUT_BASELINE=1` enables metrics alone. Each scout gets a fresh in-memory SDK session in the current working copy, Pi repository instructions and only read, grep, find and ls. No parent history, extensions or automatic retries. Calls run sequentially, support cancellation and time out after 180 seconds. Only final findings return, capped at 8 KiB with a truncation notice.
 
-The worker defaults to `basalt/qwen4`. Pi resolves provider `basalt` and model ID `qwen4` from its own agent configuration (normally `~/.pi/agent/models.json`). Change the endpoint there for remote Basalt. Use a model available without provider extensions. No credentials belong in this repo.
+**Ordinary interactive scout tools have no filesystem sandbox.** They can read other accessible files. Retrieved content goes to the configured model. Use trusted repositories and providers.
 
-```sh
-PI_SCOUT_MODEL=basalt/qwen4 pi --model openai-codex/gpt-6-luna
-PI_SCOUT_BASELINE=1 pi --model openai-codex/gpt-6-luna
-```
+## Automated engineering benchmark
 
-Baseline registers only the metrics hooks. The normal parent keeps its own tools and permissions.
-
-## Execution and boundaries
-
-The official subprocess subagent example uses JSON events. The SDK gives us the same message and tool events directly, an abortable session, and explicit control over resource loading and retries. Each invocation uses a fresh in-memory session in the parent's working directory, including uncommitted files. It receives the task, short instructions and Pi context files. No parent history, other extensions, skills, prompt templates, compaction or worker retries. Pi schedules scout calls sequentially. Escape requests cancellation. The 180-second deadline uses the same SDK abort path. Provider-side compute may take longer to stop.
-
-Only `read`, `grep`, `find` and `ls` are enabled. **This is no filesystem sandbox.** Tools can read accessible paths outside the checkout. Repository instructions and files can contain prompt injections. Model inputs, including retrieved source, go to the configured inference provider. Tools always run on the Pi host. There is no repository sync. Only the final text goes back to the parent, targeting 500–1,000 tokens with a marked UTF-8-safe 8 KiB cap. Check critical references yourself.
-
-## Metrics
-
-Each interactive agent run gets a UUID from start to settlement. Local append-only records go to `~/.pi/agent/pi-scout/metrics.jsonl` by default, relative to Pi's agent directory. Override the containing directory with `PI_SCOUT_DIR`. The runner sets that and `PI_SCOUT_RUN_ID` per process. No prompt, file content, conversation, credentials or environment dump goes into metrics. Pi's ordinary parent session storage is separate.
-
-- `usage` records one assistant `message_end` per visible request, including terminal errors when emitted. It carries run and optional scout IDs, role, provider, model, stop reason, Pi token counters and USD cost. No recounting at turn or run end.
-- `scout` records status, elapsed milliseconds, tool calls and returned byte size.
-- `run` records status and elapsed milliseconds. Evaluation latency includes Pi process startup and shutdown and excludes snapshot preparation.
-
-Pi's OpenAI adapters subtract cache reads and writes from input. Reasoning is included in output and one-hour writes are included in cache writes. Never add those subsets twice. Pi can collapse missing cache counters to zero. Its OpenAI adapters also default absent reasoning to zero, so we keep `pi_reasoning` and report ambiguous reasoning as null. All-zero usage placeholders and unpriced catalog totals become unknown. A provider-reported zero cost is retained. `billed` indicates a provider total, otherwise Pi uses its model catalog. These prices are a proxy for consumption. They cannot measure subscription quota. Hidden HTTP retries, auxiliary requests outside assistant events and in-flight requests lost on interruption may be unobservable.
-
-## Run the experiment
-
-Development uses npm for type checking and mise with uv for standard-library Python. From this directory run
+Run on this Linux/WSL setup with Git, mise, uv, Node 24, Pi's installed fd, Linux user namespaces and bubblewrap. The offline workspace uses Ubuntu's system Node 22, Python 3 with pytest and Click, GCC/G++, ripgrep and system node-semver 7.6.1. Sign into Pi's OpenAI Codex provider for solver and review access. No extension installation is needed for evaluation.
 
 ```sh
-mise trust
-mise install
-npm ci --ignore-scripts
+npm ci
 mise run check
-mise run eval --mode local --task E01
-```
-
-Optional `node eval/smoke.mjs` checks worker isolation and interrupts two live local requests. The offline checks use a synthetic grading fixture.
-
-The included [manifest](eval/tasks.example.json) has eight investigations checked against one WordCraft commit. It assumes a local Git repository at `~/projects/wordcraft`. Edit the path for another machine. To add tasks, copy the manifest, use a full commit hash available in the local Git store, and give each task a unique ID, prompt and independently verified required checks. Individual tasks may override repo and commit. Pass `--manifest path.json`. Only the prompt is sent. Keep checks and prior answers outside the evaluated tree.
-
-```sh
-# One task in all three modes
+mise run eval-validate
+mise run eval --task E01 --mode local
 mise run eval --frontier openai-codex/gpt-6-luna --task E01
-
-# All eight tasks in all three modes, when ready to spend frontier quota
 mise run eval --frontier openai-codex/gpt-6-luna
-
-# Use the experiment directory printed by the runner
-mise run grade eval/results/EXPERIMENT
+mise run eval --resume eval/results/EXPERIMENT
 mise run report eval/results/EXPERIMENT
 ```
 
-Repeat `--task` or `--mode baseline --mode hybrid` to select subsets. Frontier modes require an explicit provider/model. Baseline and hybrid share `--thinking medium` by default. Hybrid alone offers scout. Local uses `--local basalt/qwen4` with thinking off and no scout. The same local selection feeds hybrid workers. All modes get the same four ordinary read tools, fresh processes, no saved sessions and a `--timeout 300` second limit. Order is shuffled per task. No automatic rerun of failed attempts.
+Use the experiment directory printed at startup. Repeat `--task` or `--mode` to select subsets. **Even local mode sends passing patches and public context to Astra.** Validation is inference-free. It clones five public repositories into ignored `eval/cache/`, installs freezegun there, and checks eight tasks. Each base must pass original regression tests and fail the updated upstream tests for the specified reason. Applying the pinned reference production changes must pass both. The same command runs twice with different protected fixtures. The Node cases use built-in assertions over upstream cases. See [tasks.json](eval/tasks.json) for immutable revisions, prompts, allowed production paths, test files, commands, expected failures and review context. Follow that format for additional public tasks and rerun validation. Keep private material out of the manifest.
 
-The runner extracts a fresh `git archive` per attempt, without Git history, submodule contents or uncommitted changes. Use trusted, self-contained snapshots. File content, mode and link fingerprints detect lasting changes within the snapshot. The runner saves the manifest, Pi version, per-run metadata, tool names, metrics, final answer and stderr under ignored `eval/results/`. Treat diagnostics and answers as potentially sensitive. The JSON event stream is temporary.
+### Execution and privacy
 
-## Grade and interpret
+Each randomized task runs sequentially in randomized mode order. Baseline and hybrid use the same frontier model at medium effort. Only hybrid has scout. Local uses `basalt/qwen4` with thinking off. Each solver gets a fresh Pi SDK session, task, existing regression command and Git archive of the base. No history, other answers or acceptance files from the future commit. Only trusted host code handles inference. Pi's actual coding tools execute in separate offline bubblewrap namespaces with cleared environments, private processes and fresh temporary storage. The primary sees a writable /work, scout sees it read-only. The runner checks the tool registry and requires bubblewrap. It mounts system tools and SDK dependencies read-only, overlaying the SDK's newer semver with the older system copy.
 
-Grade against the pinned tree, e.g. `git -C ~/projects/wordcraft show COMMIT:src/session.gd | nl -ba`. Grading shuffles candidates and hides model and mode, though answer style can give clues. Resume with the same command. Each judgment is appended to `grades.jsonl` by run ID. Passing requires completed execution, every check and no material factual error.
+Verification copies only allowed source edits onto a clean base and mounts it read-only. Changes outside scope, symlink replacements, empty submissions and diffs over 24,000 characters fail integrity. Tests are targeted. Namespaces cannot prevent every form of resource exhaustion or in-process test evasion. Run only trusted manifests on this machine. Never publish the cache or results.
 
-The report includes all attempts. Unknown totals, incomplete grading and undefined ratios show `?`. A known cost subtotal can help diagnose interrupted runs but is excluded from savings calculations when accounting is incomplete. Cost per pass divides all frontier spend by accepted tasks. Paired savings compare sums for shared task IDs. Quality compares pass, absence of material error, then checks met. Inspect regressions, latency over 2×, hybrid non-use and successful local answers. Compare primary tool sequences and request counts with scout durations and result sizes for evidence of duplicated work.
+Solver, verification and review limits are 120, 30 and 90 seconds. Target 20 minutes for 24 attempts, hard stop at 75 minutes after setup. Resume skips recorded attempts, including failures and interrupted calls. No automatic retries. The original task definitions must match. Results include run metadata, answers, patches, test logs and review findings.
 
-Targets are at least 30% paired frontier savings, no newly failed tasks, no increase in material errors, median latency at most twice baseline and zero snapshot changes. Review individual grades even when aggregate counts match. Provider cache warmth, varying model behavior and eight related tasks limit generalization. These exploration runs cannot establish savings on implementation work.
+### Review and interpretation
+
+Only passing submissions reach one tool-free `openai-codex/gpt-6.3-astra` batch per task at medium effort. Random IDs hide configuration. Scores range from 1 to 5. Material defects reject a patch. Missing or invalid decisions remain unresolved. Successful batches are cached locally by rubric, inputs, model and effort.
+
+Compare **total frontier solver cost / accepted tasks** including failures, delegation overhead and repeated investigation. Review cost is separate. Local inference has no frontier solver cost. The report flags cost increases, lower scores, latency over 2× baseline, large scout time shares and files read by both agents. Shared paths are a clue, not proof of duplication. Shell reads are invisible to this heuristic. Look for at least 30% savings, no extra failures or material quality regressions and median hybrid latency at most 2× baseline. Eight tasks give directional evidence only.
+
+## Accounting
+
+Interactive metrics append to `~/.pi/agent/pi-scout/metrics.jsonl` by default. Override with `PI_SCOUT_DIR`. Evaluation sets that and `PI_SCOUT_RUN_ID` per attempt. Metrics contain IDs, model, status, timing, tool counts, result sizes and usage, never prompts or source. Pi's ordinary session storage is separate.
+
+One assistant `message_end` contributes one usage event. Pi's OpenAI input excludes cached tokens. Output includes reasoning, and cache writes include one-hour writes. Missing cache counters may appear as zero. Ambiguous reasoning zeros are retained raw and reported as unknown. Provider totals or Pi catalog prices give an API-equivalent proxy, not subscription quota. Hidden HTTP work and interrupted requests may be unobservable. Unknown totals appear as `?` with observed solver subtotals where available.

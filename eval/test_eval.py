@@ -1,54 +1,57 @@
-"""Small synthetic experiment for the offline pipeline."""
-import json
-import subprocess
-import sys
+"""Offline checks for the integrity, review and accounting boundaries."""
+
 import tempfile
 import unittest
 from pathlib import Path
 
-from run import parse, save
-from report import savings, usage
+from grade import validate
+from report import savings, summary, usage
+from run import extract
 
 
 class Evaluation(unittest.TestCase):
-    def test_final_only(self):
-        stream = [
-            {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse"}},
-            {"type": "tool_execution_start", "toolName": "scout"},
-            {"type": "message_end", "message": {"role": "toolResult"}},
-            {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop"}},
-        ]
-        last, tools, count = parse((json.dumps(e) + "\n").encode() for e in stream)
-        self.assertEqual((last["stopReason"], tools, count), ("stop", ["scout"], 2))
-
-    def test_unknown(self):
-        self.assertEqual(savings(0, 1), "?")
-        self.assertEqual(savings(1, None), "?")
-        self.assertIsNone(usage([dict(complete=False, primary=[dict(input=5)])], "input"))
-        self.assertIsNone(usage([dict(complete=True, primary=[dict(input=None)])], "input"))
-
-    def test_grade_resume_and_report(self):
+    def test_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            save(root / "manifest.json", dict(tasks=[dict(id="A", prompt="Fixture", checks=["fact"])]))
+            edited, clean = Path(tmp) / "edited", Path(tmp) / "clean"
+            for root in (edited, clean):
+                root.mkdir()
+                (root / "source").write_text("original")
+                (root / "test").write_text("protected")
+            task = dict(files=["source"])
+            (edited / "test").write_text("skip")
+            with self.assertRaises(ValueError):
+                extract(task, edited, clean)
+            (edited / "test").write_text("protected")
+            (edited / "source").unlink()
+            (edited / "source").symlink_to("/etc/passwd")
+            with self.assertRaises(ValueError):
+                extract(task, edited, clean)
+            self.assertEqual((clean / "source").read_text(), "original")
 
-            def command(name, answers=""):
-                script = Path(__file__).with_name(name + ".py")
-                return subprocess.check_output([sys.executable, script, root], input=answers, text=True)
+    def test_batch(self):
+        a = dict(id="a", accept=True, score=5, findings=[])
+        b = dict(id="b", accept=False, score=2, findings=["lost fallback in f()"])
+        ids = ["a", "b"]
+        self.assertTrue(validate([b, a], ids)["a"]["accept"])
+        for rows in ([a], [a, a], [a, dict(b, findings=[])], [b, dict(a, score=True)]):
+            with self.assertRaises(ValueError):
+                validate(rows, ids)
 
-            for mode, price in [("baseline", 2), ("hybrid", 1)]:
-                folder = root / "A" / mode
-                folder.mkdir(parents=True)
-                save(folder / "run.json", dict(mode=mode, task="A", run_id=mode, requests=1,
-                     seconds=3, modified=False, delegated=False, tools=[], status="completed"))
-                (folder / "answer.md").write_text("Candidate")
-                events = [dict(event="usage", role="primary", input=1, output=2, cache_read=3,
-                               cache_write=0, reasoning=None, cost_usd=price), dict(event="run")]
-                (folder / "metrics.jsonl").write_text("\n".join(json.dumps(dict(run_id=mode, **e)) for e in events))
-                answer = command("grade", "1\nn\n\n" if mode == "baseline" else "1\ny\n\n")
-                self.assertNotIn(mode, answer)
-            self.assertEqual(command("grade"), "")
-            output = command("report")
-            self.assertIn("Passed | 1 | 0", output)
-            self.assertIn("A | 50.0% | +0.0s | Worse", output)
-            self.assertIn("Cost / pass | $2.00000 | ?", output)
+    def test_cost(self):
+        self.assertEqual(savings(0, 1), "?")
+        self.assertIsNone(usage([dict(complete=False, primary=[dict(input=1)])], "input"))
+        usage_event = dict(input=1, output=1, cache_read=0, cache_write=0, reasoning=None, cost_usd=2)
+        failed = dict(
+            mode="baseline",
+            status="rejected",
+            accepted=False,
+            grade=None,
+            seconds=2,
+            complete=True,
+            primary=[usage_event],
+            scouts=[],
+            tools=[],
+        )
+        passed = dict(failed, status="eligible", accepted=True, grade=dict(score=4))
+        self.assertEqual(summary([failed, passed])["Cost / pass"], "$4.00000")
+        self.assertEqual(summary([dict(failed, accepted=None), passed])["Cost / pass"], "?")

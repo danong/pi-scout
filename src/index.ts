@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { recorder } from "./metrics.ts";
@@ -27,14 +27,18 @@ export default function (pi: ExtensionAPI) {
   });
 
   if (process.env.PI_SCOUT_BASELINE === "1") return;
+  pi.registerTool(scoutTool(() => metrics));
+}
+
+export function scoutTool(getMetrics: () => ReturnType<typeof recorder>, tools?: ToolDefinition[]) {
   const parameters = Type.Object({ task: Type.String({ minLength: 1 }) });
-  pi.registerTool<typeof parameters, { duration_ms: number }>({
+  return {
     name: "scout", label: "Scout", executionMode: "sequential",
     description: "Delegate substantial read-only codebase exploration to a fast local agent. Returns compressed findings with file and line references. Use for investigations spanning multiple files, tracing execution paths, locating relevant implementation and tests, or gathering context before making changes. Prefer direct tools for trivial lookups.",
     parameters,
     async execute(_id, { task }, signal, update, ctx) {
       update?.({ content: [{ type: "text", text: "Investigating…" }], details: { duration_ms: 0 } });
-      const { text, ...details } = await investigate(task, ctx.cwd, signal, metrics);
+      const { text, ...details } = await investigate(task, ctx.cwd, signal, getMetrics(), undefined, tools);
       if (details.status !== "completed") throw new Error(`${text} (${(details.duration_ms / 1000).toFixed(1)}s)`);
       return { content: [{ type: "text", text }], details };
     },
@@ -46,5 +50,5 @@ export default function (pi: ExtensionAPI) {
       return new Text(theme.fg("muted", `Completed in ${seconds}s`) + "\n" +
         (expanded || text.length <= 240 ? text : text.slice(0, 240) + "…"), 0, 0);
     },
-  });
+  } satisfies ToolDefinition<typeof parameters, { duration_ms: number }>;
 }

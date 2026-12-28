@@ -1,0 +1,98 @@
+[
+  {
+    "id": "E01",
+    "repo": "theskumar/python-dotenv",
+    "base": "a00cb2eed0704cd6d2071b2004c37e95ccc86ee5",
+    "reference": "e0310e5bb3f2b701b11bbc007ca0c82c1bd56f38",
+    "files": ["src/dotenv/*.py"],
+    "tests": ["tests/test_cli.py"],
+    "command": "python -m pytest -q -p no:cacheprovider -o addopts= tests/test_cli.py -k test_run",
+    "prompt": "Fix dotenv run --no-override so variable interpolation inside the file honors existing process values, including empty strings. Both direct and derived variables in the child must follow the selected precedence. Preserve default override behavior and the public dotenv_values API.",
+    "failure": "FAILED tests/test_cli.py::test_run_interpolation",
+    "context": [["src/dotenv/main.py", 75, 91], ["src/dotenv/main.py", 294, 318]]
+  },
+  {
+    "id": "E02",
+    "repo": "theskumar/python-dotenv",
+    "base": "751f8c148222e58aa173c83c4e5e6cfccb2cc124",
+    "reference": "f7b18d9c72d1abcc2ad4023424b84f5bee30d266",
+    "files": ["src/dotenv/*.py"],
+    "tests": ["tests/test_main.py", "tests/test_parser.py"],
+    "command": "python -m pytest -q -p no:cacheprovider -o addopts= tests/test_parser.py tests/test_main.py -k 'parser or set_key'",
+    "prompt": "Make quoted set_key values round-trip exactly when they contain backslashes, apostrophes or both. Parsing single and double quotes must distinguish escaped backslashes from escaped closing quotes, including across lines and before subsequent assignments. Preserve existing escape decoding and unquoted behavior.",
+    "failure": "test_set_key_round_trips",
+    "context": [["src/dotenv/main.py", 210, 232], ["src/dotenv/parser.py", 20, 35], ["src/dotenv/parser.py", 112, 140]]
+  },
+  {
+    "id": "E03",
+    "repo": "npm/node-semver",
+    "base": "76416081a8413383cf6e24c82cafa438bd076d41",
+    "reference": "bea6028694a75e840f48b288ac019e9644cfe6e8",
+    "files": ["classes/*.js", "functions/*.js", "internal/*.js", "ranges/*.js", "index.js"],
+    "tests": ["test/fixtures/increments.js"],
+    "command": "node -e 'const inc=require(\"./functions/inc\"), assert=require(\"node:assert/strict\"); for(const [v,w,r,...args] of require(\"./test/fixtures/increments\")) assert.equal(inc(v,w,...args),r,v)'",
+    "prompt": "Fix prerelease increments with dotted identifiers in both inc and SemVer.inc. When the requested identifier matches the leading components and is followed by a numeric component, increment the last numeric component without dropping intermediate components. Otherwise reset to the requested identifier with the usual starting suffix. Preserve ordinary identifier and identifierBase semantics.",
+    "failure": "ERR_ASSERTION]: 3.0.0-alpha.beta.5.4",
+    "context": [["classes/semver.js", 284, 323], ["functions/inc.js", 1, 21]]
+  },
+  {
+    "id": "E04",
+    "repo": "npm/node-semver",
+    "base": "8640bd68f1653e504b53e9be4030eccdfe4c307a",
+    "reference": "9c8692ae05416e9dbe88d95ffe2b80e6964550fe",
+    "files": ["classes/*.js", "functions/*.js", "internal/*.js", "ranges/*.js", "index.js"],
+    "tests": ["test/fixtures/range-include.js", "test/fixtures/range-parse.js"],
+    "command": "node -e 'const R=require(\"./classes/range\"), a=require(\"node:assert/strict\"); for(const [s,v,o] of require(\"./test/fixtures/range-include\")) a.ok(new R(s,o).test(v),s+\" \"+v); for(const [s,v,o] of require(\"./test/fixtures/range-parse\")) if(v===null)a.throws(()=>new R(s,o));else a.equal(new R(s,o).range||\"*\",v,s)'",
+    "prompt": "With includePrerelease enabled, make partial and wildcard tilde ranges include prereleases at the lowest matching tuple, just like equivalent x-ranges. Handle missing minor or patch and zero-major cases in matching and normalized ranges. Preserve upper bounds, fully specified tilde versions, explicit prereleases and default behavior.",
+    "failure": "ERR_ASSERTION]: ~1.1",
+    "context": [["classes/range.js", 285, 329]]
+  },
+  {
+    "id": "E05",
+    "repo": "benhoyt/inih",
+    "base": "63a302cfe53f087e3c44233cc2f08f05aa29e4c6",
+    "reference": "93f392bccacbc3b2120adb991046c9cd97087fa3",
+    "files": ["cpp/INIReader.cpp", "cpp/INIReader.h"],
+    "tests": ["examples/INIReaderExample.cpp", "examples/cpptest.txt"],
+    "command": "cd examples && g++ -std=c++11 ../ini.c ../cpp/INIReader.cpp INIReaderExample.cpp -o /tmp/check && /tmp/check > /tmp/out && diff -u cpptest.txt /tmp/out",
+    "prompt": "Add const INIReader methods Sections() and Keys(const std::string& section) returning std::vector<std::string> by value. List distinct stored section names and keys within the requested section in alphabetical order using existing normalization. Support case-insensitive lookup, empty results and exact section matching. Preserve existing getters.",
+    "failure": "no member named",
+    "context": [["cpp/INIReader.cpp", 111, 148], ["cpp/INIReader.h", 90, 104]]
+  },
+  {
+    "id": "E06",
+    "repo": "benhoyt/inih",
+    "base": "96069a7039eac3dd0a6b2232b2e8ed18ab6c6ba7",
+    "reference": "2c6a6ac5f99b8cbea2dbfed67c00c15b1b03d3cd",
+    "files": ["ini.c", "ini.h"],
+    "tests": ["tests/no_value.ini", "tests/baseline_allow_no_value.txt"],
+    "command": "cd tests && gcc ../ini.c -DINI_ALLOW_NO_VALUE=1 unittest.c -o /tmp/check && /tmp/check > /tmp/out && diff -u baseline_allow_no_value.txt /tmp/out && gcc ../ini.c -DINI_ALLOW_MULTILINE=0 unittest.c -o /tmp/single",
+    "prompt": "When no-value keys and multiline parsing are enabled together, an indented continuation after a bare key must be delivered to the handler under that key, even after another key. Keep the original null-value callback and preserve builds with multiline disabled.",
+    "failure": "-... section1=continued",
+    "context": [["ini.c", 186, 201], ["ini.c", 226, 255]]
+  },
+  {
+    "id": "E07",
+    "repo": "sindresorhus/pretty-bytes",
+    "base": "fd7eb38e1051b3da24a83ff3bde48ba15bcbbdf9",
+    "reference": "059c979e92cd24fa5836ef8eb8a07006700ab53a",
+    "files": ["index.js"],
+    "tests": ["test.js"],
+    "command": "sed \"1c import a from 'node:assert/strict'; const test=(name,fn)=>fn({is:a.equal,throws:(f,o)=>a.throws(f,o && {name:o.instanceOf.name,message:o.message})});\" test.js | node --input-type=module",
+    "prompt": "Fix prettyBytes default significant-digit rounding so results reaching the next unit promote to it (999.5 bytes becomes 1 kB). Handle binary, bits, signed, BigInt and formatting options consistently. Stop at the highest supported unit. Keep explicit fractional-digit formatting and values below the boundary unchanged.",
+    "failure": "'1000 B' !== '1 kB'",
+    "context": [["index.js", 124, 174]]
+  },
+  {
+    "id": "E08",
+    "repo": "python-humanize/humanize",
+    "base": "d16e6352c9785c5ab86de0133222bd22e89b0db2",
+    "reference": "318888db38ac12e5aaf3144546a11b8ebe60555d",
+    "files": ["src/humanize/*.py"],
+    "tests": ["tests/test_time.py"],
+    "command": "python -m pytest -q -p no:cacheprovider -o addopts= tests/test_time.py",
+    "prompt": "Fix OverflowError in naturaltime and precisedelta for far-future dates and very large negative timedeltas. Support dates up to datetime.max and durations larger than the distance back to year one. Preserve direction, rounding and ordinary past/future behavior.",
+    "failure": "OverflowError: date value out of range",
+    "context": [["src/humanize/time.py", 55, 108]]
+  }
+]
